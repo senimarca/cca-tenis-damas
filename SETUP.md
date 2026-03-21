@@ -1,4 +1,4 @@
-# Setup Guide - Gerard's Tenis
+# Setup Guide - CCA Tenis Damas
 
 This guide will walk you through setting up the app with Supabase and deploying to Vercel.
 
@@ -11,7 +11,7 @@ This guide will walk you through setting up the app with Supabase and deploying 
 2. **Create a new project:**
    - Click "New Project"
    - Choose an organization (or create one)
-   - Enter project name: "gerards-tenis" (or any name you prefer)
+   - Enter project name: "cca-tenis-damas" (or any name you prefer)
    - Enter a database password (save this securely!)
    - Choose a region closest to you
    - Click "Create new project"
@@ -66,7 +66,7 @@ This guide will walk you through setting up the app with Supabase and deploying 
    git init
    git add .
    git commit -m "Initial commit"
-   git remote add origin https://github.com/senimarca/gerards-tenis.git
+   git remote add origin https://github.com/senimarca/cca-tenis-damas.git
    git push -u origin main
    ```
    (Replace with your GitHub repository URL)
@@ -94,7 +94,7 @@ This guide will walk you through setting up the app with Supabase and deploying 
    - Or push a new commit to trigger a new deployment
 
 5. **Your app is live!**
-   - Visit your deployment URL (e.g., `gerards-tenis.vercel.app`)
+   - Visit your deployment URL (e.g., `cca-tenis-damas.vercel.app`)
    - The app should work exactly like local development
 
 ## Troubleshooting

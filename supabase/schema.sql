@@ -1,4 +1,4 @@
--- Create tables for Gerard's Tenis app
+-- Create tables for CCA Tenis Damas app (Club de Campo Armenia - Women's Tennis)
 
 -- Players table
 CREATE TABLE IF NOT EXISTS players (

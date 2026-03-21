@@ -1,6 +1,6 @@
-# Gerard's Tenis - Pair Randomizer & Match Statistics
+# CCA Tenis Damas - Pair Randomizer & Match Statistics
 
-A web application for managing tennis game sessions, randomizing pairs, and tracking match statistics. Built with React, Vite, Supabase, and deployed on Vercel.
+A web application for managing women's tennis sessions at Club de Campo Armenia, randomizing pairs, and tracking match statistics. Built with React, Vite, Supabase, and deployed on Vercel.
 
 ## Features
 
@@ -139,7 +139,7 @@ See `src/test/README.md` for more details.
 ## Project Structure
 
 ```
-gerards-tenis/
+cca-tenis-damas/
 ├── src/
 │   ├── components/     # React components
 │   ├── lib/            # Supabase client

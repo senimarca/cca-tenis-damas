@@ -7,7 +7,7 @@ import Tournament from './components/Tournament'
 import OngoingTournaments from './components/OngoingTournaments'
 import TournamentHistory from './components/TournamentHistory'
 import { getPlayers, savePlayers, getMatches, saveMatch, getPairHistory, savePairing, getTournaments } from './utils/storage'
-import gerardImage from './assets/gerard.png'
+import ccaImage from './assets/cca.png'
 import './App.css'
 
 function App() {
@@ -107,7 +107,7 @@ function App() {
     return (
       <div className="loading-screen">
         <div className="loading-content">
-          <img src={gerardImage} alt="Gerard" className="loading-image" />
+          <img src={ccaImage} alt="Club de Campo Armenia" className="loading-image" />
           <p className="loading-text">Cargando...</p>
         </div>
       </div>
@@ -119,10 +119,10 @@ function App() {
       <header className="header">
         <div className="header-content">
           <div className="header-text">
-            <h1>🎾 Gerard's Tenis</h1>
-            <p>🎉 ¡Parejas, Partidos y Diversión! 🎉</p>
+            <h1>🎾 CCA Tenis Damas</h1>
+            <p>Club de Campo Armenia</p>
           </div>
-          <img src={gerardImage} alt="Gerard" className="header-image" />
+          <img src={ccaImage} alt="Club de Campo Armenia" className="header-image" />
         </div>
       </header>
 
