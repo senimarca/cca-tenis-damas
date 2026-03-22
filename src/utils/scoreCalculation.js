@@ -1,59 +1,60 @@
 /**
- * Calculate points for each team based on sets won
- * Points are calculated as the game difference for each set won
- * Tournament matches get a bonus per set won
- * 
- * @param {Object} match - Match object with sets array containing team1Score and team2Score per set
- * @param {boolean} isTournament - Whether this is a tournament match
- * @param {Object|null} tournamentMetadata - Tournament metadata with phase/round info
- * @returns {Object} Object with team1Points and team2Points
+ * Points per player on the winning pair when their team wins the match (any format).
  */
-export const calculateMatchPoints = (match, isTournament = false, tournamentMetadata = null) => {
-  const sets = match.sets || [];
-  
-  // Calculate tournament bonus per set
-  let tournamentBonusPerSet = 0;
-  if (isTournament) {
-    tournamentBonusPerSet = 2; // Base tournament bonus per set
-    
-    if (tournamentMetadata) {
-      const phase = tournamentMetadata.phase || tournamentMetadata.round;
-      if (phase) {
-        if (phase === 'Final') {
-          tournamentBonusPerSet += 3; // Additional 3 points per set for Final
-        } else if (phase === 'Semifinal') {
-          tournamentBonusPerSet += 2; // Additional 2 points per set for Semifinal
-        } else if (phase === 'Quarterfinal') {
-          tournamentBonusPerSet += 1; // Additional 1 point per set for Quarterfinal
-        }
-        // Group phase matches only get the base 2 point bonus per set
-      }
+export const POINTS_PER_MATCH_WON = 100;
+
+/**
+ * Extra points per player when their pair wins a completed round-robin (liga) tournament.
+ * Applied once when the tournament is finalized (not per match).
+ */
+export const ROUND_ROBIN_CHAMPION_BONUS_PER_PLAYER = 50;
+
+function countSetsWonFromSets(sets, forTeam1) {
+  if (!sets?.length) return 0;
+  let won = 0;
+  for (const set of sets) {
+    const a = Number(set.team1Score);
+    const b = Number(set.team2Score);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    if (a === b) continue;
+    if (forTeam1) {
+      if (a > b) won++;
+    } else if (b > a) {
+      won++;
     }
   }
-  
+  return won;
+}
+
+/**
+ * Match points: one flat award per match won (losers get 0).
+ * Each player on the winning team receives POINTS_PER_MATCH_WON when saved to the score table.
+ *
+ * @param {Object} match - Match with sets and/or team1SetsWon / team2SetsWon
+ * @param {boolean} _isTournament - Kept for API compatibility (same rule for all matches)
+ * @param {Object|null} _tournamentMetadata - Kept for API compatibility
+ */
+export const calculateMatchPoints = (match, _isTournament = false, _tournamentMetadata = null) => {
+  const t1 =
+    match.team1SetsWon != null
+      ? match.team1SetsWon
+      : countSetsWonFromSets(match.sets, true);
+  const t2 =
+    match.team2SetsWon != null
+      ? match.team2SetsWon
+      : countSetsWonFromSets(match.sets, false);
+
   let team1Points = 0;
   let team2Points = 0;
-  
-  // Calculate points for each set
-  sets.forEach(set => {
-    const team1Score = set.team1Score ?? 0;
-    const team2Score = set.team2Score ?? 0;
-    
-    if (team1Score > team2Score) {
-      // Team 1 won this set
-      const gameDifference = team1Score - team2Score;
-      team1Points += gameDifference + tournamentBonusPerSet;
-    } else if (team2Score > team1Score) {
-      // Team 2 won this set
-      const gameDifference = team2Score - team1Score;
-      team2Points += gameDifference + tournamentBonusPerSet;
-    }
-    // If scores are equal, no points (shouldn't happen in valid matches)
-  });
-  
+
+  if (t1 > t2) {
+    team1Points = POINTS_PER_MATCH_WON;
+  } else if (t2 > t1) {
+    team2Points = POINTS_PER_MATCH_WON;
+  }
+
   return {
     team1Points,
     team2Points
   };
 };
-

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import PlayerManagement from './components/PlayerManagement'
 import PairRandomizer from './components/PairRandomizer'
 import MatchResults from './components/MatchResults'
@@ -7,7 +7,6 @@ import Tournament from './components/Tournament'
 import OngoingTournaments from './components/OngoingTournaments'
 import TournamentHistory from './components/TournamentHistory'
 import { getPlayers, savePlayers, getMatches, saveMatch, getPairHistory, savePairing, getTournaments } from './utils/storage'
-import ccaImage from './assets/cca.png'
 import './App.css'
 
 function App() {
@@ -16,7 +15,14 @@ function App() {
   const [matches, setMatches] = useState([])
   const [pairHistory, setPairHistory] = useState([])
   const [tournaments, setTournaments] = useState([])
+  /** Sub-vista dentro de la pestaña Torneos */
+  const [tournamentSubTab, setTournamentSubTab] = useState('create')
   const [loading, setLoading] = useState(true)
+
+  const refreshTournaments = useCallback(async () => {
+    const list = await getTournaments()
+    setTournaments(list)
+  }, [])
 
   // Load data on mount
   useEffect(() => {
@@ -51,10 +57,10 @@ function App() {
     }
   }, [players, loading])
 
-  // Scroll active tab into view on mobile
+  // Scroll active main tab into view on mobile (solo barra principal)
   useEffect(() => {
     if (!loading) {
-      const activeTabElement = document.querySelector('.tab.active')
+      const activeTabElement = document.querySelector('.tabs.main-tabs .tab.active')
       if (activeTabElement) {
         activeTabElement.scrollIntoView({
           behavior: 'smooth',
@@ -107,7 +113,6 @@ function App() {
     return (
       <div className="loading-screen">
         <div className="loading-content">
-          <img src={ccaImage} alt="Club de Campo Armenia" className="loading-image" />
           <p className="loading-text">Cargando...</p>
         </div>
       </div>
@@ -122,11 +127,10 @@ function App() {
             <h1>🎾 CCA Tenis Damas</h1>
             <p>Club de Campo Armenia</p>
           </div>
-          <img src={ccaImage} alt="Club de Campo Armenia" className="header-image" />
         </div>
       </header>
 
-      <div className="tabs">
+      <div className="tabs main-tabs">
         <button
           className={`tab ${activeTab === 'players' ? 'active' : ''}`}
           onClick={() => setActiveTab('players')}
@@ -146,30 +150,50 @@ function App() {
           📝 Resultados
         </button>
         <button
+          className={`tab ${activeTab === 'torneos' ? 'active' : ''}`}
+          onClick={() => setActiveTab('torneos')}
+        >
+          🏆 Torneos
+        </button>
+        <button
           className={`tab ${activeTab === 'stats' ? 'active' : ''}`}
           onClick={() => setActiveTab('stats')}
         >
           📊 Estadísticas
         </button>
-        <button
-          className={`tab ${activeTab === 'tournament' ? 'active' : ''}`}
-          onClick={() => setActiveTab('tournament')}
-        >
-          🏆 Crear Torneo
-        </button>
-        <button
-          className={`tab ${activeTab === 'ongoing-tournaments' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ongoing-tournaments')}
-        >
-          ⚡ En Curso
-        </button>
-        <button
-          className={`tab ${activeTab === 'tournament-history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('tournament-history')}
-        >
-          📜 Historial
-        </button>
       </div>
+
+      {activeTab === 'torneos' && (
+        <div className="tabs subtabs" role="tablist" aria-label="Torneos">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tournamentSubTab === 'create'}
+            className={`tab ${tournamentSubTab === 'create' ? 'active' : ''}`}
+            onClick={() => setTournamentSubTab('create')}
+          >
+            Crear torneo
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tournamentSubTab === 'ongoing'}
+            className={`tab ${tournamentSubTab === 'ongoing' ? 'active' : ''}`}
+            onClick={() => setTournamentSubTab('ongoing')}
+          >
+            En curso
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tournamentSubTab === 'past'}
+            className={`tab ${tournamentSubTab === 'past' ? 'active' : ''}`}
+            onClick={() => setTournamentSubTab('past')}
+          >
+            Torneos pasados
+          </button>
+        </div>
+      )}
 
       {activeTab === 'players' && (
         <PlayerManagement
@@ -195,43 +219,37 @@ function App() {
         />
       )}
 
-      {activeTab === 'stats' && (
-        <Statistics
-          players={players}
-          matches={matches}
-        />
-      )}
-
-      {activeTab === 'tournament' && (
+      {activeTab === 'torneos' && tournamentSubTab === 'create' && (
         <Tournament
           players={players}
           matches={matches}
           tournaments={tournaments}
           onAddMatch={handleAddMatch}
-          onTournamentUpdate={() => {
-            getTournaments().then(setTournaments)
-          }}
+          onTournamentUpdate={refreshTournaments}
         />
       )}
 
-      {activeTab === 'ongoing-tournaments' && (
+      {activeTab === 'torneos' && tournamentSubTab === 'ongoing' && (
         <OngoingTournaments
           players={players}
           matches={matches}
           tournaments={tournaments}
           onAddMatch={handleAddMatch}
-          onTournamentUpdate={() => {
-            getTournaments().then(setTournaments)
-          }}
+          onTournamentUpdate={refreshTournaments}
         />
       )}
 
-      {activeTab === 'tournament-history' && (
+      {activeTab === 'torneos' && tournamentSubTab === 'past' && (
         <TournamentHistory
           tournaments={tournaments}
-          onTournamentUpdate={() => {
-            getTournaments().then(setTournaments)
-          }}
+          onTournamentUpdate={refreshTournaments}
+        />
+      )}
+
+      {activeTab === 'stats' && (
+        <Statistics
+          players={players}
+          matches={matches}
         />
       )}
     </div>

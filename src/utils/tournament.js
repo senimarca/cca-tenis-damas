@@ -23,6 +23,32 @@ export const generatePairs = (players) => {
 };
 
 /**
+ * @param {string[]} players
+ * @param {string[][]} pairsOverride
+ * @returns {string[][] | null} Pairs with each [a,b] sorted, or null if invalid
+ */
+function normalizePairsOverride(players, pairsOverride) {
+  if (!pairsOverride || !Array.isArray(pairsOverride) || pairsOverride.length === 0) {
+    return null;
+  }
+  if (players.length % 2 !== 0) return null;
+  if (pairsOverride.length !== players.length / 2) return null;
+  const normalized = [];
+  for (const p of pairsOverride) {
+    if (!Array.isArray(p) || p.length !== 2) return null;
+    normalized.push([p[0], p[1]].sort((a, b) => a.localeCompare(b)));
+  }
+  const flat = normalized.flat();
+  const sortedPlayers = [...players].sort((a, b) => a.localeCompare(b));
+  const sortedFlat = [...flat].sort((a, b) => a.localeCompare(b));
+  if (sortedPlayers.length !== sortedFlat.length) return null;
+  for (let i = 0; i < sortedPlayers.length; i++) {
+    if (sortedPlayers[i] !== sortedFlat[i]) return null;
+  }
+  return normalized;
+}
+
+/**
  * Calculate the number of matches needed for each pair to meet minimum requirement
  */
 export const calculateMatchesPerPair = (pairs, minMatchesPerPair) => {
@@ -128,6 +154,159 @@ export const generateGroupPhase = (pairs, groupSize) => {
 };
 
 /**
+ * Split pairs into `numZones` contiguous chunks (after shuffle) with sizes as equal as possible.
+ * Each zone must have at least 2 pairs (caller validates numZones <= floor(numPairs/2)).
+ */
+export const splitPairsIntoZones = (pairs, numZones) => {
+  const n = pairs.length;
+  const base = Math.floor(n / numZones);
+  const rem = n % numZones;
+  const zones = [];
+  let idx = 0;
+  for (let z = 0; z < numZones; z++) {
+    const size = base + (z < rem ? 1 : 0);
+    zones.push(pairs.slice(idx, idx + size));
+    idx += size;
+  }
+  return zones;
+};
+
+/**
+ * Group consecutive matches with the same `round` label (e.g. liga por rondas en la UI).
+ * @param {Array<{ round?: string }>} matches
+ * @returns {Array<{ label: string, matches: typeof matches }>}
+ */
+export const groupMatchesByRoundLabel = (matches) => {
+  const out = [];
+  for (const m of matches) {
+    const label = m.round ?? '';
+    const prev = out[out.length - 1];
+    if (prev && prev.label === label) {
+      prev.matches.push(m);
+    } else {
+      out.push({ label, matches: [m] });
+    }
+  }
+  return out;
+};
+
+/**
+ * Circle rotation for Berger round-robin: first slot fixed, others rotate.
+ */
+function rotateRingExceptFirst(ring) {
+  const len = ring.length;
+  if (len <= 2) return [...ring];
+  return [ring[0], ring[len - 1], ...ring.slice(1, len - 1)];
+}
+
+/**
+ * Berger / circle schedule: matches ordered by playing round (Ronda 1, then Ronda 2, …).
+ * Odd-sized groups use an implicit bye (null) each round.
+ */
+export const buildScheduledRoundRobinMatches = (
+  groupPairs,
+  groupIndexOneBased,
+  options = {}
+) => {
+  const phase = options.phase ?? 'RoundRobin';
+  const zoneLabel = options.zoneLabel ?? `Zona ${groupIndexOneBased}`;
+  const idPrefix = options.idPrefix ?? `group-${groupIndexOneBased - 1}`;
+
+  const n = groupPairs.length;
+  if (n < 2) return [];
+
+  const isOdd = n % 2 === 1;
+  let ring = isOdd ? [...groupPairs, null] : [...groupPairs];
+  const num = ring.length;
+  const numRounds = num - 1;
+  const half = num / 2;
+
+  const matches = [];
+  let idSeq = 0;
+
+  for (let r = 0; r < numRounds; r++) {
+    for (let i = 0; i < half; i++) {
+      const a = ring[i];
+      const b = ring[num - 1 - i];
+      if (a != null && b != null) {
+        matches.push({
+          id: `${idPrefix}-r${r}-m${idSeq++}`,
+          team1: a,
+          team2: b,
+          phase,
+          groupIndex: groupIndexOneBased,
+          round: `${zoneLabel} · Ronda ${r + 1}`
+        });
+      }
+    }
+    ring = rotateRingExceptFirst(ring);
+  }
+
+  return matches;
+};
+
+/**
+ * Max number of zones for round-robin (each zone needs at least 2 pairs).
+ */
+export const maxRoundRobinZones = (numPairs) =>
+  Math.max(1, Math.floor(numPairs / 2));
+
+/**
+ * Round-robin within each zone; pairs are shuffled then split into `numZones` balanced groups.
+ * Matches are ordered by playing schedule (all of Ronda 1, then Ronda 2, …).
+ */
+export const generateRoundRobinMultiZonePhase = (pairs, numZones) => {
+  const n = pairs.length;
+  if (numZones < 1) {
+    throw new Error('El número de zonas debe ser al menos 1');
+  }
+  if (numZones > maxRoundRobinZones(n)) {
+    throw new Error(
+      'Demasiadas zonas: cada zona necesita al menos 2 parejas. Reduce el número de zonas o agrega más jugadores.'
+    );
+  }
+
+  const shuffled = [...pairs].sort(() => Math.random() - 0.5);
+
+  if (numZones === 1) {
+    return [
+      {
+        groupIndex: 1,
+        pairs: shuffled,
+        matches: buildScheduledRoundRobinMatches(shuffled, 1, {
+          phase: 'RoundRobin',
+          zoneLabel: 'Liga',
+          idPrefix: 'group-0'
+        })
+      }
+    ];
+  }
+
+  const zonePairLists = splitPairsIntoZones(shuffled, numZones);
+
+  return zonePairLists.map((zone, groupIndex) => ({
+    groupIndex: groupIndex + 1,
+    pairs: zone,
+    matches: buildScheduledRoundRobinMatches(zone, groupIndex + 1, {
+      phase: 'RoundRobin',
+      zoneLabel: `Zona ${groupIndex + 1}`,
+      idPrefix: `group-${groupIndex}`
+    })
+  }));
+};
+
+/**
+ * Champion pair for each zone (round-robin standings within that zone only).
+ */
+export const getRoundRobinZoneWinners = (groupPhase, matchResults) => {
+  if (!groupPhase?.length) return [];
+  return groupPhase.map((zone) => {
+    const standings = computeRoundRobinStandings(zone.pairs, [zone], matchResults);
+    return standings.length ? standings[0].pair : null;
+  }).filter(Boolean);
+};
+
+/**
  * Generate knockout bracket matches
  */
 export const generateKnockoutBracket = (pairs, structure) => {
@@ -203,43 +382,157 @@ export const seedKnockoutFromGroups = (groupResults) => {
   return seededPairs;
 };
 
+/** @typedef {'knockout' | 'round_robin'} TournamentFormat */
+
+const pairSortKey = (pair) => [...pair].sort().join('|');
+
+/**
+ * True when the tournament is round-robin only (all pairs play each other, no bracket).
+ */
+export const isRoundRobinTournament = (tournament) =>
+  tournament?.structure?.format === 'round_robin';
+
+/**
+ * Round-robin with more than one zone (each zone is its own league).
+ */
+export const isRoundRobinMultiZone = (tournament) => {
+  if (!isRoundRobinTournament(tournament)) return false;
+  const n =
+    tournament.structure?.numZones ??
+    tournament.groupPhase?.length ??
+    1;
+  return n > 1;
+};
+
+/**
+ * Standings for a round-robin league: wins, losses, set differential (for tiebreak).
+ */
+export const computeRoundRobinStandings = (pairs, groupPhase, matchResults) => {
+  const byKey = {};
+  for (const p of pairs) {
+    const k = pairSortKey(p);
+    byKey[k] = {
+      pair: [...p].sort(),
+      wins: 0,
+      losses: 0,
+      setsFor: 0,
+      setsAgainst: 0
+    };
+  }
+
+  for (const group of groupPhase || []) {
+    for (const m of group.matches) {
+      const r = matchResults[m.id];
+      if (!r?.winners || !r.losers) continue;
+
+      const wk = pairSortKey(r.winners);
+      const lk = pairSortKey(r.losers);
+      const t1k = pairSortKey(m.team1);
+      const winnerIsTeam1 = wk === t1k;
+
+      if (byKey[wk]) {
+        byKey[wk].wins += 1;
+        byKey[wk].setsFor += winnerIsTeam1 ? r.team1SetsWon : r.team2SetsWon;
+        byKey[wk].setsAgainst += winnerIsTeam1 ? r.team2SetsWon : r.team1SetsWon;
+      }
+      if (byKey[lk]) {
+        byKey[lk].losses += 1;
+        byKey[lk].setsFor += winnerIsTeam1 ? r.team2SetsWon : r.team1SetsWon;
+        byKey[lk].setsAgainst += winnerIsTeam1 ? r.team1SetsWon : r.team2SetsWon;
+      }
+    }
+  }
+
+  return Object.values(byKey).sort((a, b) => {
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const diffA = a.setsFor - a.setsAgainst;
+    const diffB = b.setsFor - b.setsAgainst;
+    if (diffB !== diffA) return diffB - diffA;
+    return pairSortKey(a.pair).localeCompare(pairSortKey(b.pair));
+  });
+};
+
+/**
+ * Champion pair after round-robin (tiebreak: wins, then set differential, then stable sort).
+ */
+export const getRoundRobinWinnerPair = (pairs, groupPhase, matchResults) => {
+  const standings = computeRoundRobinStandings(pairs, groupPhase, matchResults);
+  if (standings.length === 0) return null;
+  return standings[0].pair;
+};
+
 /**
  * Create complete tournament structure
+ * @param {string[]} players
+ * @param {{ gamesPerSet: number, setsPerMatch: number, minMatchesPerPair: number, format?: TournamentFormat, roundRobinZones?: number, tiebreakOnly?: boolean, pairsOverride?: string[][] }} config
  */
 export const createTournament = (players, config) => {
-  const { gamesPerSet, setsPerMatch, minMatchesPerPair } = config;
-  
+  const {
+    gamesPerSet,
+    setsPerMatch,
+    minMatchesPerPair,
+    format = 'knockout',
+    roundRobinZones: roundRobinZonesRaw,
+    tiebreakOnly = false,
+    pairsOverride
+  } = config;
+
   // Validate even number of players
   if (players.length % 2 !== 0) {
     throw new Error('Number of players must be even to create pairs');
   }
-  
-  // Generate pairs (each player in exactly one pair)
-  const pairs = generatePairs(players);
+
+  const fromOverride = normalizePairsOverride(players, pairsOverride);
+  const pairs = fromOverride ?? generatePairs(players);
   const numPairs = pairs.length;
-  
-  // Determine tournament structure
-  const structure = determineTournamentStructure(numPairs);
-  
-  // Generate group phase if needed
+
+  let structure;
   let groupPhase = null;
-  if (structure.hasGroupPhase) {
-    groupPhase = generateGroupPhase(pairs, structure.groupSize);
+  let knockoutBracket;
+  let roundRobinZonesClamped = 1;
+
+  if (format === 'round_robin') {
+    roundRobinZonesClamped = Math.min(
+      Math.max(1, roundRobinZonesRaw ?? 1),
+      maxRoundRobinZones(numPairs)
+    );
+    structure = {
+      format: 'round_robin',
+      hasGroupPhase: true,
+      hasKnockout: false,
+      numZones: roundRobinZonesClamped,
+      groupSize: numPairs,
+      knockoutRounds: []
+    };
+    groupPhase = generateRoundRobinMultiZonePhase(pairs, roundRobinZonesClamped);
+    knockoutBracket = [];
+  } else {
+    structure = {
+      format: 'knockout',
+      hasKnockout: true,
+      ...determineTournamentStructure(numPairs)
+    };
+    if (structure.hasGroupPhase) {
+      groupPhase = generateGroupPhase(pairs, structure.groupSize);
+    }
+    knockoutBracket = generateKnockoutBracket(pairs, structure);
   }
-  
-  // Generate knockout bracket
-  const knockoutBracket = generateKnockoutBracket(pairs, structure);
-  
-  // Calculate minimum matches needed
-  const matchesPerPair = calculateMatchesPerPair(pairs, minMatchesPerPair);
-  
+
+  const effectiveMinMatchesPerPair = format === 'round_robin' ? 1 : minMatchesPerPair;
+  const matchesPerPair = calculateMatchesPerPair(pairs, effectiveMinMatchesPerPair);
+
+  const effectiveSetsPerMatch = tiebreakOnly ? 1 : setsPerMatch;
+
   return {
     id: Date.now(),
     date: new Date().toISOString(),
     config: {
       gamesPerSet,
-      setsPerMatch,
-      minMatchesPerPair,
+      setsPerMatch: effectiveSetsPerMatch,
+      minMatchesPerPair: effectiveMinMatchesPerPair,
+      format,
+      tiebreakOnly: Boolean(tiebreakOnly),
+      ...(format === 'round_robin' ? { roundRobinZones: roundRobinZonesClamped } : {}),
       players
     },
     structure,
@@ -268,6 +561,10 @@ export const getRoundDisplayName = (round) => {
  * Update knockout bracket with winners from previous rounds
  */
 export const updateKnockoutBracket = (knockoutBracket, matchResults) => {
+  if (!knockoutBracket || knockoutBracket.length === 0) {
+    return knockoutBracket || [];
+  }
+
   const updatedBracket = knockoutBracket.map((round, roundIndex) => {
     // First round doesn't need updates from previous round
     if (roundIndex === 0) {

@@ -1,8 +1,26 @@
 import { useState, useEffect } from 'react'
-import { getRoundDisplayName, updateKnockoutBracket } from '../utils/tournament'
-import { updateTournament, deleteTournament } from '../utils/storage'
+import {
+  getRoundDisplayName,
+  updateKnockoutBracket,
+  isRoundRobinTournament,
+  isRoundRobinMultiZone,
+  getRoundRobinWinnerPair,
+  getRoundRobinZoneWinners,
+  groupMatchesByRoundLabel
+} from '../utils/tournament'
+import {
+  updateTournament,
+  deleteTournament,
+  saveRoundRobinChampionBonusScores
+} from '../utils/storage'
 
-function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTournamentUpdate }) {
+function OngoingTournaments({
+  players,
+  matches,
+  tournaments,
+  onAddMatch,
+  onTournamentUpdate
+}) {
   const [selectedTournament, setSelectedTournament] = useState(null)
   const [matchResults, setMatchResults] = useState({})
 
@@ -80,11 +98,9 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
     }
     setMatchResults(updatedResults)
     
-    // Update knockout bracket with winners from previous rounds
-    const updatedKnockoutBracket = updateKnockoutBracket(
-      selectedTournament.knockoutBracket,
-      updatedResults
-    )
+    const updatedKnockoutBracket = selectedTournament.knockoutBracket?.length
+      ? updateKnockoutBracket(selectedTournament.knockoutBracket, updatedResults)
+      : (selectedTournament.knockoutBracket || [])
     
     // Update tournament with results and set status to in_progress
     const updatedTournament = {
@@ -100,29 +116,84 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
 
   const handleFinishTournament = async () => {
     if (!selectedTournament) return
-    
-    // Determine winner from final match
-    // Check both matchResults state and tournament.results
+
     const allResults = { ...selectedTournament.results, ...matchResults }
-    const finalRound = selectedTournament.knockoutBracket?.find(r => r.round === 'Final')
-    const finalMatch = finalRound?.matches[0]
-    const finalResult = finalMatch ? allResults[finalMatch.id] : null
-    
-    if (!finalResult || !finalResult.winners) {
-      alert('No se puede finalizar el torneo: El partido final no ha sido completado')
-      return
+    let winnerPair = null
+
+    let zoneWinnersForConfig = null
+
+    if (isRoundRobinTournament(selectedTournament)) {
+      const zoneCount =
+        selectedTournament.structure?.numZones ??
+        selectedTournament.groupPhase?.length ??
+        1
+
+      if (zoneCount <= 1) {
+        winnerPair = getRoundRobinWinnerPair(
+          selectedTournament.pairs,
+          selectedTournament.groupPhase,
+          allResults
+        )
+        if (!winnerPair) {
+          alert('No se puede finalizar el torneo: faltan resultados para calcular la tabla')
+          return
+        }
+      } else {
+        const zoneWinners = getRoundRobinZoneWinners(
+          selectedTournament.groupPhase,
+          allResults
+        )
+        if (zoneWinners.length < zoneCount) {
+          alert(
+            'No se puede finalizar el torneo: faltan resultados en alguna zona para definir campeonas'
+          )
+          return
+        }
+        winnerPair = null
+        zoneWinnersForConfig = zoneWinners
+      }
+    } else {
+      const finalRound = selectedTournament.knockoutBracket?.find(r => r.round === 'Final')
+      const finalMatch = finalRound?.matches[0]
+      const finalResult = finalMatch ? allResults[finalMatch.id] : null
+
+      if (!finalResult || !finalResult.winners) {
+        alert('No se puede finalizar el torneo: El partido final no ha sido completado')
+        return
+      }
+      winnerPair = finalResult.winners
     }
 
     const confirmed = window.confirm('¿Estás seguro de que quieres finalizar este torneo? Esto lo marcará como completado.')
     if (!confirmed) return
 
+    const nextConfig = { ...selectedTournament.config }
+    if (zoneWinnersForConfig) {
+      nextConfig.roundRobinZoneChampions = zoneWinnersForConfig
+    } else {
+      delete nextConfig.roundRobinZoneChampions
+    }
+
     const updatedTournament = {
       ...selectedTournament,
       status: 'completed',
-      winner: finalResult.winners
+      winner: winnerPair,
+      config: nextConfig
     }
-    
+
     await updateTournament(updatedTournament)
+
+    if (isRoundRobinTournament(updatedTournament)) {
+      const championPairs =
+        nextConfig.roundRobinZoneChampions?.length > 0
+          ? nextConfig.roundRobinZoneChampions
+          : winnerPair?.length === 2
+            ? [winnerPair]
+            : []
+      if (championPairs.length > 0) {
+        await saveRoundRobinChampionBonusScores(updatedTournament.id, championPairs)
+      }
+    }
     setSelectedTournament(null)
     setMatchResults({})
     onTournamentUpdate()
@@ -212,6 +283,11 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
                       </h3>
                       <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                         {tournament.config.players.length} jugadores • {tournament.pairs.length} parejas
+                        {isRoundRobinMultiZone(tournament)
+                          ? ` • Liga por zonas (${tournament.structure?.numZones ?? tournament.groupPhase?.length ?? '?'} zonas)`
+                          : isRoundRobinTournament(tournament)
+                            ? ' • Liga (todos contra todos)'
+                            : ''}
                       </div>
                     </div>
                     <div style={{ textAlign: 'right', marginRight: '1rem' }}>
@@ -326,29 +402,55 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
             <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.pairs.length}</div>
           </div>
           <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>Juegos/Set</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>
+              {selectedTournament.config.tiebreakOnly ? 'Objetivo pts (ref.)' : 'Juegos/Set'}
+            </div>
             <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.config.gamesPerSet}</div>
           </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>Sets/Partido</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.config.setsPerMatch}</div>
-          </div>
+          {!selectedTournament.config.tiebreakOnly && (
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>
+                Sets/Partido
+              </div>
+              <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.config.setsPerMatch}</div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Group Phase */}
       {activePhase === 'group' && selectedTournament.groupPhase && (
         <div className="card">
-          <h2 className="card-title">Fase de Grupos</h2>
-          
-          {selectedTournament.groupPhase.map((group, groupIndex) => (
-            <div key={groupIndex} style={{ marginBottom: '2rem' }}>
+          <h2 className="card-title">
+            {isRoundRobinMultiZone(selectedTournament)
+              ? 'Liga por zonas — todos contra todos en cada zona'
+              : isRoundRobinTournament(selectedTournament)
+                ? 'Liga — todos contra todos'
+                : 'Fase de Grupos'}
+          </h2>
+
+          {selectedTournament.groupPhase.map((group, groupIndex) => {
+            const roundGroups = isRoundRobinTournament(selectedTournament)
+              ? groupMatchesByRoundLabel(group.matches)
+              : null
+            return (
+              <div key={groupIndex} style={{ marginBottom: '2rem' }}>
               <h3 style={{ marginBottom: '1rem', color: 'var(--primary)' }}>
-                Grupo {group.groupIndex}
+                {isRoundRobinMultiZone(selectedTournament)
+                  ? `Zona ${group.groupIndex}`
+                  : isRoundRobinTournament(selectedTournament)
+                    ? 'Todas las parejas'
+                    : `Grupo ${group.groupIndex}`}
               </h3>
-              
+
               <div style={{ marginBottom: '1rem' }}>
-                <strong>Parejas en el Grupo:</strong>
+                <strong>
+                  {isRoundRobinMultiZone(selectedTournament)
+                    ? 'Parejas en la zona:'
+                    : isRoundRobinTournament(selectedTournament)
+                      ? 'Parejas:'
+                      : 'Parejas en el Grupo:'}
+                </strong>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
                   {group.pairs.map((pair, idx) => (
                     <span key={idx} style={{ 
@@ -363,8 +465,77 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
                 </div>
               </div>
 
+              {roundGroups ? (
+                roundGroups.map(({ label, matches: roundMatches }, ri) => (
+                  <div
+                    key={`${groupIndex}-${ri}-${label}`}
+                    style={{ marginBottom: ri < roundGroups.length - 1 ? '1.5rem' : 0 }}
+                  >
+                    <h4
+                      style={{
+                        marginBottom: '0.75rem',
+                        fontSize: '0.9375rem',
+                        fontWeight: '600',
+                        color: 'var(--secondary)'
+                      }}
+                    >
+                      {label || 'Rondas'}
+                    </h4>
+                    <div style={{ display: 'grid', gap: '1rem' }}>
+                      {roundMatches.map((match) => {
+                        const result = matchResults[match.id]
+                        return (
+                          <MatchCard
+                            key={match.id}
+                            match={match}
+                            result={result}
+                            gamesPerSet={selectedTournament.config.gamesPerSet}
+                            setsPerMatch={selectedTournament.config.setsPerMatch}
+                            tiebreakOnly={Boolean(selectedTournament.config.tiebreakOnly)}
+                            onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
+                          />
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                  {group.matches.map((match) => {
+                    const result = matchResults[match.id]
+                    return (
+                      <MatchCard
+                        key={match.id}
+                        match={match}
+                        result={result}
+                        gamesPerSet={selectedTournament.config.gamesPerSet}
+                        setsPerMatch={selectedTournament.config.setsPerMatch}
+                        tiebreakOnly={Boolean(selectedTournament.config.tiebreakOnly)}
+                        onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
+                      />
+                    )
+                  })}
+                </div>
+              )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Knockout Phase */}
+      {selectedTournament.knockoutBracket?.length > 0 && (
+        <div className="card">
+          <h2 className="card-title">Fase Eliminatoria</h2>
+
+          {selectedTournament.knockoutBracket.map((round, roundIndex) => (
+            <div key={roundIndex} style={{ marginBottom: '2rem' }}>
+              <h3 style={{ marginBottom: '1rem', color: 'var(--secondary)' }}>
+                {getRoundDisplayName(round.round)}
+              </h3>
+
               <div style={{ display: 'grid', gap: '1rem' }}>
-                {group.matches.map((match) => {
+                {round.matches.map((match) => {
                   const result = matchResults[match.id]
                   return (
                     <MatchCard
@@ -373,7 +544,9 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
                       result={result}
                       gamesPerSet={selectedTournament.config.gamesPerSet}
                       setsPerMatch={selectedTournament.config.setsPerMatch}
+                      tiebreakOnly={Boolean(selectedTournament.config.tiebreakOnly)}
                       onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
+                      isKnockout={true}
                     />
                   )
                 })}
@@ -382,42 +555,22 @@ function OngoingTournaments({ players, matches, tournaments, onAddMatch, onTourn
           ))}
         </div>
       )}
-
-      {/* Knockout Phase */}
-      <div className="card">
-        <h2 className="card-title">Fase Eliminatoria</h2>
-        
-        {selectedTournament.knockoutBracket.map((round, roundIndex) => (
-          <div key={roundIndex} style={{ marginBottom: '2rem' }}>
-            <h3 style={{ marginBottom: '1rem', color: 'var(--secondary)' }}>
-              {getRoundDisplayName(round.round)}
-            </h3>
-            
-            <div style={{ display: 'grid', gap: '1rem' }}>
-              {round.matches.map((match) => {
-                const result = matchResults[match.id]
-                return (
-                  <MatchCard
-                    key={match.id}
-                    match={match}
-                    result={result}
-                    gamesPerSet={selectedTournament.config.gamesPerSet}
-                    setsPerMatch={selectedTournament.config.setsPerMatch}
-                    onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
-                    isKnockout={true}
-                  />
-                )
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
     </div>
   )
 }
 
 // Match Card Component (reused from Tournament.jsx)
-function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnockout = false }) {
+function MatchCard({
+  match,
+  result,
+  gamesPerSet,
+  setsPerMatch,
+  onResult,
+  isKnockout = false,
+  tiebreakOnly = false
+}) {
+  const segmentName = (i) => (tiebreakOnly ? `Tiebreak ${i + 1}` : `Set ${i + 1}`)
+
   const [sets, setSets] = useState(
     result?.sets || Array(setsPerMatch).fill(null).map(() => ({ team1Score: '', team2Score: '' }))
   )
@@ -435,11 +588,15 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
     for (let i = 0; i < sets.length; i++) {
       const set = sets[i]
       if (!set.team1Score || !set.team2Score) {
-        alert(`Por favor ingresa las puntuaciones de todos los sets (Falta la puntuación del Set ${i + 1})`)
+        alert(
+          `Por favor ingresa todas las puntuaciones (falta ${segmentName(i)}${tiebreakOnly ? ' (puntos)' : ''})`
+        )
         return
       }
       if (set.team1Score === set.team2Score) {
-        alert(`El Set ${i + 1} no puede ser un empate. Por favor ingresa puntuaciones diferentes.`)
+        alert(
+          `${segmentName(i)} no puede ser empate${tiebreakOnly ? ' en puntos' : ''}. Ingresá puntuaciones distintas.`
+        )
         return
       }
     }
@@ -497,7 +654,10 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
             {result.sets && (
               <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                 {result.sets.map((set, idx) => (
-                  <div key={idx}>Set {idx + 1}: {set.team1Score} - {set.team2Score}</div>
+                  <div key={idx}>
+                    {segmentName(idx)}: {set.team1Score} - {set.team2Score}
+                    {tiebreakOnly ? ' pts' : ''}
+                  </div>
                 ))}
               </div>
             )}
@@ -514,7 +674,10 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
             {result.sets && (
               <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                 {result.sets.map((set, idx) => (
-                  <div key={idx}>Set {idx + 1}: {set.team2Score} - {set.team1Score}</div>
+                  <div key={idx}>
+                    {segmentName(idx)}: {set.team2Score} - {set.team1Score}
+                    {tiebreakOnly ? ' pts' : ''}
+                  </div>
                 ))}
               </div>
             )}
@@ -531,7 +694,17 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
             Ganadores: {result.winners.join(' & ')}
           </strong>
           <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.25rem' }}>
-            Total: {result.team1Score} - {result.team2Score} ({result.team1SetsWon}-{result.team2SetsWon} sets)
+            {tiebreakOnly ? (
+              <>
+                Puntos totales: {result.team1Score} - {result.team2Score} (
+                {result.team1SetsWon}-{result.team2SetsWon} tiebreaks)
+              </>
+            ) : (
+              <>
+                Total: {result.team1Score} - {result.team2Score} ({result.team1SetsWon}-{result.team2SetsWon}{' '}
+                sets)
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -597,7 +770,11 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
             <input
               type="number"
               className="input"
-              placeholder={`Set ${index + 1} - Equipo 1`}
+              placeholder={
+                tiebreakOnly
+                  ? `${segmentName(index)} — Equipo 1`
+                  : `Set ${index + 1} - Equipo 1`
+              }
               value={set.team1Score}
               onChange={(e) => updateSet(index, 'team1Score', e.target.value)}
               min="0"
@@ -607,7 +784,11 @@ function MatchCard({ match, result, gamesPerSet, setsPerMatch, onResult, isKnock
             <input
               type="number"
               className="input"
-              placeholder={`Set ${index + 1} - Equipo 2`}
+              placeholder={
+                tiebreakOnly
+                  ? `${segmentName(index)} — Equipo 2`
+                  : `Set ${index + 1} - Equipo 2`
+              }
               value={set.team2Score}
               onChange={(e) => updateSet(index, 'team2Score', e.target.value)}
               min="0"

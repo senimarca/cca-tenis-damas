@@ -4,7 +4,14 @@ import {
   calculateMatchesPerPair,
   determineTournamentStructure,
   generateGroupPhase,
-  generateKnockoutBracket
+  generateKnockoutBracket,
+  createTournament,
+  computeRoundRobinStandings,
+  getRoundRobinWinnerPair,
+  splitPairsIntoZones,
+  maxRoundRobinZones,
+  getRoundRobinZoneWinners,
+  buildScheduledRoundRobinMatches
 } from '../tournament'
 
 describe('Tournament Utilities', () => {
@@ -221,6 +228,228 @@ describe('Tournament Utilities', () => {
       expect(match).toHaveProperty('round')
       expect(match).toHaveProperty('team1')
       expect(match).toHaveProperty('team2')
+    })
+  })
+
+  describe('buildScheduledRoundRobinMatches', () => {
+    it('orders four teams into three rounds with two matches per round', () => {
+      const T0 = ['a1', 'a2']
+      const T1 = ['b1', 'b2']
+      const T2 = ['c1', 'c2']
+      const T3 = ['d1', 'd2']
+      const m = buildScheduledRoundRobinMatches([T0, T1, T2, T3], 1, {
+        zoneLabel: 'Liga',
+        idPrefix: 'g0'
+      })
+      expect(m).toHaveLength(6)
+      expect(m.slice(0, 2).map((x) => x.round)).toEqual([
+        'Liga · Ronda 1',
+        'Liga · Ronda 1'
+      ])
+      expect(m.slice(2, 4).map((x) => x.round)).toEqual([
+        'Liga · Ronda 2',
+        'Liga · Ronda 2'
+      ])
+      expect(m.slice(4, 6).map((x) => x.round)).toEqual([
+        'Liga · Ronda 3',
+        'Liga · Ronda 3'
+      ])
+      expect(m[0].team1).toBe(T0)
+      expect(m[0].team2).toBe(T3)
+      expect(m[1].team1).toBe(T1)
+      expect(m[1].team2).toBe(T2)
+    })
+
+    it('handles three teams with one match per scheduled round', () => {
+      const a = ['a1', 'a2']
+      const b = ['b1', 'b2']
+      const c = ['c1', 'c2']
+      const m = buildScheduledRoundRobinMatches([a, b, c], 1, { zoneLabel: 'Z' })
+      expect(m).toHaveLength(3)
+      expect(m.map((x) => x.round)).toEqual([
+        'Z · Ronda 1',
+        'Z · Ronda 2',
+        'Z · Ronda 3'
+      ])
+    })
+  })
+
+  describe('createTournament round_robin', () => {
+    it('should create a single-group round robin with no knockout bracket', () => {
+      const players = ['A', 'B', 'C', 'D', 'E', 'F']
+      const tournament = createTournament(players, {
+        gamesPerSet: 4,
+        setsPerMatch: 1,
+        minMatchesPerPair: 5,
+        format: 'round_robin'
+      })
+
+      expect(tournament.structure.format).toBe('round_robin')
+      expect(tournament.structure.hasKnockout).toBe(false)
+      expect(tournament.knockoutBracket).toEqual([])
+      expect(tournament.groupPhase).toHaveLength(1)
+      // 3 pairs -> 3 matches (3 choose 2)
+      expect(tournament.groupPhase[0].matches).toHaveLength(3)
+      expect(tournament.config.format).toBe('round_robin')
+      expect(tournament.config.roundRobinZones).toBe(1)
+      expect(tournament.structure.numZones).toBe(1)
+      expect(tournament.config.tiebreakOnly).toBe(false)
+      expect(tournament.config.minMatchesPerPair).toBe(1)
+    })
+
+    it('should persist tiebreakOnly and force one tiebreak line per match', () => {
+      const players = ['A', 'B', 'C', 'D']
+      const tournament = createTournament(players, {
+        gamesPerSet: 7,
+        setsPerMatch: 3,
+        minMatchesPerPair: 1,
+        format: 'knockout',
+        tiebreakOnly: true
+      })
+      expect(tournament.config.tiebreakOnly).toBe(true)
+      expect(tournament.config.gamesPerSet).toBe(7)
+      expect(tournament.config.setsPerMatch).toBe(1)
+    })
+
+    it('should use pairsOverride when it matches the player list', () => {
+      const players = ['A', 'B', 'C', 'D']
+      const pairsOverride = [
+        ['A', 'D'],
+        ['B', 'C']
+      ]
+      const tournament = createTournament(players, {
+        gamesPerSet: 4,
+        setsPerMatch: 1,
+        minMatchesPerPair: 1,
+        format: 'knockout',
+        pairsOverride
+      })
+      expect(tournament.pairs).toEqual([
+        ['A', 'D'].sort(),
+        ['B', 'C'].sort()
+      ])
+    })
+
+    it('should create two zones with round-robin in each', () => {
+      const players = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+      const tournament = createTournament(players, {
+        gamesPerSet: 4,
+        setsPerMatch: 1,
+        minMatchesPerPair: 1,
+        format: 'round_robin',
+        roundRobinZones: 2
+      })
+
+      expect(tournament.structure.numZones).toBe(2)
+      expect(tournament.groupPhase).toHaveLength(2)
+      expect(tournament.groupPhase[0].pairs).toHaveLength(2)
+      expect(tournament.groupPhase[1].pairs).toHaveLength(2)
+      expect(tournament.groupPhase[0].matches).toHaveLength(1)
+      expect(tournament.groupPhase[1].matches).toHaveLength(1)
+      expect(tournament.groupPhase[0].matches[0].round).toMatch(/^Zona /)
+    })
+  })
+
+  describe('splitPairsIntoZones / maxRoundRobinZones', () => {
+    it('should split 10 items into balanced zones', () => {
+      const pairs = Array.from({ length: 10 }, (_, i) => [`p${i}a`, `p${i}b`])
+      const zones = splitPairsIntoZones(pairs, 3)
+      expect(zones).toHaveLength(3)
+      expect(zones[0].length + zones[1].length + zones[2].length).toBe(10)
+      expect(zones.map((z) => z.length).sort((a, b) => b - a)).toEqual([4, 3, 3])
+    })
+
+    it('should cap max zones at floor(n/2)', () => {
+      expect(maxRoundRobinZones(4)).toBe(2)
+      expect(maxRoundRobinZones(5)).toBe(2)
+      expect(maxRoundRobinZones(6)).toBe(3)
+    })
+  })
+
+  describe('getRoundRobinZoneWinners', () => {
+    it('should return one winner per zone', () => {
+      const p0 = ['A', 'B']
+      const p1 = ['C', 'D']
+      const p2 = ['E', 'F']
+      const p3 = ['G', 'H']
+      const zoneA = {
+        groupIndex: 1,
+        pairs: [p0, p1],
+        matches: [
+          { id: 'z0-0', team1: p0, team2: p1, phase: 'RoundRobin', groupIndex: 1, round: 'Zona 1' }
+        ]
+      }
+      const zoneB = {
+        groupIndex: 2,
+        pairs: [p2, p3],
+        matches: [
+          { id: 'z1-0', team1: p2, team2: p3, phase: 'RoundRobin', groupIndex: 2, round: 'Zona 2' }
+        ]
+      }
+      const groupPhase = [zoneA, zoneB]
+      const matchResults = {
+        'z0-0': {
+          winners: p1,
+          losers: p0,
+          team1SetsWon: 0,
+          team2SetsWon: 1
+        },
+        'z1-0': {
+          winners: p2,
+          losers: p3,
+          team1SetsWon: 1,
+          team2SetsWon: 0
+        }
+      }
+      const winners = getRoundRobinZoneWinners(groupPhase, matchResults)
+      expect(winners).toHaveLength(2)
+      expect(winners[0]).toEqual(['C', 'D'].sort())
+      expect(winners[1]).toEqual(['E', 'F'].sort())
+    })
+  })
+
+  describe('computeRoundRobinStandings', () => {
+    it('should rank pairs by wins and set differential', () => {
+      const p0 = ['A', 'B']
+      const p1 = ['C', 'D']
+      const p2 = ['E', 'F']
+      const pairs = [p0, p1, p2]
+      const groupPhase = [
+        {
+          groupIndex: 1,
+          pairs,
+          matches: [
+            { id: 'rr-0', team1: p0, team2: p1, phase: 'Group', groupIndex: 1, round: 'Group 1' },
+            { id: 'rr-1', team1: p0, team2: p2, phase: 'Group', groupIndex: 1, round: 'Group 1' },
+            { id: 'rr-2', team1: p1, team2: p2, phase: 'Group', groupIndex: 1, round: 'Group 1' }
+          ]
+        }
+      ]
+
+      const matchResults = {
+        'rr-0': {
+          winners: p0,
+          losers: p1,
+          team1SetsWon: 1,
+          team2SetsWon: 0
+        },
+        'rr-1': {
+          winners: p0,
+          losers: p2,
+          team1SetsWon: 1,
+          team2SetsWon: 0
+        },
+        'rr-2': {
+          winners: p1,
+          losers: p2,
+          team1SetsWon: 1,
+          team2SetsWon: 0
+        }
+      }
+
+      const standings = computeRoundRobinStandings(pairs, groupPhase, matchResults)
+      expect(standings[0].pair).toEqual(['A', 'B'].sort())
+      expect(getRoundRobinWinnerPair(pairs, groupPhase, matchResults)).toEqual(['A', 'B'].sort())
     })
   })
 })

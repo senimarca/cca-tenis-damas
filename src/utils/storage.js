@@ -1,7 +1,10 @@
 // Storage utilities - Supabase only
 
 import { supabase } from '../lib/supabase'
-import { calculateMatchPoints } from './scoreCalculation'
+import {
+  calculateMatchPoints,
+  ROUND_ROBIN_CHAMPION_BONUS_PER_PLAYER
+} from './scoreCalculation'
 export const getPlayers = async () => {
   const { data, error } = await supabase
     .from('players')
@@ -113,12 +116,9 @@ export const saveMatch = async (match, isTournament = false, tournamentMetadata 
 
 /**
  * Save score entries for a match
- * Points are calculated per set won (game difference in each set)
- * Both teams can get points if they won sets
- * Tournament matches get a bonus per set won
+ * Points: winning pair only — POINTS_PER_MATCH_WON per player on the winning team (see scoreCalculation).
  */
 const saveScores = async (match, matchId, matchDate, isTournament = false, tournamentMetadata = null) => {
-  // Calculate points for each team based on sets won
   const { team1Points, team2Points } = calculateMatchPoints(match, isTournament, tournamentMetadata);
   
   // Prepare score entries
@@ -167,6 +167,39 @@ const saveScores = async (match, matchId, matchDate, isTournament = false, tourn
   }
 };
 
+/**
+ * One-time bonus per player on each champion pair when a round-robin (liga) tournament is completed.
+ * Requires `score` rows to allow tournament_id without match_id (see supabase schema / alter script).
+ */
+export const saveRoundRobinChampionBonusScores = async (tournamentId, championPairs) => {
+  if (!tournamentId || !championPairs?.length) return;
+
+  const createdDate = new Date().toISOString();
+  const scoreEntries = [];
+
+  for (const pair of championPairs) {
+    if (!Array.isArray(pair)) continue;
+    for (const playerName of pair) {
+      if (!playerName) continue;
+      scoreEntries.push({
+        match_id: null,
+        tournament_id: tournamentId,
+        player_name: playerName,
+        points: ROUND_ROBIN_CHAMPION_BONUS_PER_PLAYER,
+        created_date: createdDate
+      });
+    }
+  }
+
+  if (scoreEntries.length === 0) return;
+
+  const { error } = await supabase.from('score').insert(scoreEntries);
+
+  if (error) {
+    console.error('Error saving round-robin champion bonus scores:', error);
+  }
+};
+
 export const getScores = async (startDate = null, endDate = null) => {
   let query = supabase
     .from('score')
@@ -188,6 +221,7 @@ export const getScores = async (startDate = null, endDate = null) => {
   return data.map(score => ({
     id: score.id,
     matchId: score.match_id,
+    tournamentId: score.tournament_id,
     playerName: score.player_name,
     points: score.points,
     createdDate: score.created_date

@@ -1,5 +1,17 @@
 import { useState } from 'react'
-import { getRoundDisplayName } from '../utils/tournament'
+import {
+  getRoundDisplayName,
+  isRoundRobinTournament,
+  isRoundRobinMultiZone
+} from '../utils/tournament'
+
+function formatTournamentChampions(tournament) {
+  const champs = tournament.config?.roundRobinZoneChampions
+  if (Array.isArray(champs) && champs.length > 0) {
+    return champs.map((pair, i) => `Zona ${i + 1}: ${pair.join(' & ')}`).join(' · ')
+  }
+  return tournament.winner?.join(' & ') || 'N/A'
+}
 import { deleteTournament } from '../utils/storage'
 
 function TournamentHistory({ tournaments, onTournamentUpdate }) {
@@ -60,7 +72,7 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
   if (completedTournaments.length === 0) {
     return (
       <div className="card">
-        <h2 className="card-title">📜 Historial de Torneos</h2>
+        <h2 className="card-title">📜 Torneos pasados</h2>
         <div className="empty-state">
           <p>No hay torneos completados aún. ¡Finaliza un torneo para verlo aquí!</p>
         </div>
@@ -93,7 +105,7 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
                   setSelectedTournament(null)
                 }}
               >
-                ← Volver al Historial
+                ← Volver a torneos pasados
               </button>
             </div>
           </div>
@@ -107,10 +119,14 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
             textAlign: 'center'
           }}>
             <div style={{ fontSize: '0.875rem', opacity: 0.9, marginBottom: '0.5rem' }}>
-              🏆 Campeones del Torneo
+              {isRoundRobinMultiZone(selectedTournament)
+                ? '🏆 Campeonas por zona'
+                : isRoundRobinTournament(selectedTournament)
+                  ? '🏆 Campeonas (mejor tabla en liga)'
+                  : '🏆 Campeones del Torneo'}
             </div>
             <div style={{ fontSize: '1.75rem', fontWeight: '600' }}>
-              {selectedTournament.winner?.join(' & ') || 'N/A'}
+              {formatTournamentChampions(selectedTournament)}
             </div>
           </div>
 
@@ -133,21 +149,41 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
               <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{getTotalMatches(selectedTournament)}</div>
             </div>
             <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>Juegos/Set</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>
+                {selectedTournament.config.tiebreakOnly ? 'Objetivo pts (ref.)' : 'Juegos/Set'}
+              </div>
               <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.config.gamesPerSet}</div>
             </div>
+            {!selectedTournament.config.tiebreakOnly && (
+              <div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginBottom: '0.25rem' }}>
+                  Sets/Partido
+                </div>
+                <div style={{ fontSize: '1.25rem', fontWeight: '600' }}>{selectedTournament.config.setsPerMatch}</div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Group Phase Results */}
         {selectedTournament.groupPhase && (
           <div className="card">
-            <h2 className="card-title">Resultados de la Fase de Grupos</h2>
-            
+            <h2 className="card-title">
+              {isRoundRobinMultiZone(selectedTournament)
+                ? 'Resultados — liga por zonas'
+                : isRoundRobinTournament(selectedTournament)
+                  ? 'Resultados — todos contra todos'
+                  : 'Resultados de la Fase de Grupos'}
+            </h2>
+
             {selectedTournament.groupPhase.map((group, groupIndex) => (
               <div key={groupIndex} style={{ marginBottom: '2rem' }}>
                 <h3 style={{ marginBottom: '1rem', color: 'var(--primary)' }}>
-                  Grupo {group.groupIndex}
+                  {isRoundRobinMultiZone(selectedTournament)
+                    ? `Zona ${group.groupIndex}`
+                    : isRoundRobinTournament(selectedTournament)
+                      ? 'Todas las parejas'
+                      : `Grupo ${group.groupIndex}`}
                 </h3>
                 
                 <div style={{ display: 'grid', gap: '1rem' }}>
@@ -158,6 +194,7 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
                         key={match.id}
                         match={match}
                         result={result}
+                        tiebreakOnly={Boolean(selectedTournament.config?.tiebreakOnly)}
                       />
                     )
                   })}
@@ -168,30 +205,33 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
         )}
 
         {/* Knockout Phase Results */}
-        <div className="card">
-          <h2 className="card-title">Resultados de la Fase Eliminatoria</h2>
-          
-          {selectedTournament.knockoutBracket.map((round, roundIndex) => (
-            <div key={roundIndex} style={{ marginBottom: '2rem' }}>
-              <h3 style={{ marginBottom: '1rem', color: 'var(--secondary)' }}>
-                {getRoundDisplayName(round.round)}
-              </h3>
-              
-              <div style={{ display: 'grid', gap: '1rem' }}>
-                {round.matches.map((match) => {
-                  const result = selectedTournament.results?.[match.id]
-                  return (
-                    <MatchResultCard
-                      key={match.id}
-                      match={match}
-                      result={result}
-                    />
-                  )
-                })}
+        {selectedTournament.knockoutBracket?.length > 0 && (
+          <div className="card">
+            <h2 className="card-title">Resultados de la Fase Eliminatoria</h2>
+
+            {selectedTournament.knockoutBracket.map((round, roundIndex) => (
+              <div key={roundIndex} style={{ marginBottom: '2rem' }}>
+                <h3 style={{ marginBottom: '1rem', color: 'var(--secondary)' }}>
+                  {getRoundDisplayName(round.round)}
+                </h3>
+
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                  {round.matches.map((match) => {
+                    const result = selectedTournament.results?.[match.id]
+                    return (
+                      <MatchResultCard
+                        key={match.id}
+                        match={match}
+                        result={result}
+                        tiebreakOnly={Boolean(selectedTournament.config?.tiebreakOnly)}
+                      />
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
@@ -199,7 +239,7 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
   return (
     <div>
       <div className="card">
-        <h2 className="card-title">📜 Historial de Torneos ({completedTournaments.length})</h2>
+        <h2 className="card-title">📜 Torneos pasados ({completedTournaments.length})</h2>
         
         <div style={{ display: 'grid', gap: '1rem' }}>
           {completedTournaments.map((tournament) => {
@@ -219,6 +259,12 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
                     </h3>
                     <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
                       {tournament.config.players.length} jugadores • {tournament.pairs.length} parejas • {completedMatches} partidos
+                      {tournament.config?.tiebreakOnly ? ' • Solo tiebreaks' : ''}
+                      {isRoundRobinMultiZone(tournament)
+                        ? ` • Liga (${tournament.structure?.numZones ?? tournament.groupPhase?.length ?? '?'} zonas)`
+                        : isRoundRobinTournament(tournament)
+                          ? ' • Liga'
+                          : ''}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -230,7 +276,7 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
                       fontSize: '0.875rem',
                       fontWeight: '600'
                     }}>
-                      🏆 {tournament.winner?.join(' & ') || 'N/A'}
+                      🏆 {formatTournamentChampions(tournament)}
                     </div>
                   </div>
                 </div>
@@ -272,7 +318,9 @@ function TournamentHistory({ tournaments, onTournamentUpdate }) {
 }
 
 // Match Result Card Component
-function MatchResultCard({ match, result }) {
+function MatchResultCard({ match, result, tiebreakOnly = false }) {
+  const segmentName = (i) => (tiebreakOnly ? `Tiebreak ${i + 1}` : `Set ${i + 1}`)
+
   if (!result) {
     return (
       <div style={{
@@ -313,7 +361,10 @@ function MatchResultCard({ match, result }) {
           {result.sets && (
             <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
               {result.sets.map((set, idx) => (
-                <div key={idx}>Set {idx + 1}: {set.team1Score} - {set.team2Score}</div>
+                <div key={idx}>
+                  {segmentName(idx)}: {set.team1Score} - {set.team2Score}
+                  {tiebreakOnly ? ' pts' : ''}
+                </div>
               ))}
             </div>
           )}
@@ -330,7 +381,10 @@ function MatchResultCard({ match, result }) {
           {result.sets && (
             <div style={{ fontSize: '0.875rem', color: 'var(--text-light)' }}>
               {result.sets.map((set, idx) => (
-                <div key={idx}>Set {idx + 1}: {set.team2Score} - {set.team1Score}</div>
+                <div key={idx}>
+                  {segmentName(idx)}: {set.team2Score} - {set.team1Score}
+                  {tiebreakOnly ? ' pts' : ''}
+                </div>
               ))}
             </div>
           )}
@@ -347,7 +401,16 @@ function MatchResultCard({ match, result }) {
           Ganadores: {result.winners.join(' & ')}
         </strong>
         <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.25rem' }}>
-          Total: {result.team1Score} - {result.team2Score} ({result.team1SetsWon}-{result.team2SetsWon} sets)
+          {tiebreakOnly ? (
+            <>
+              Puntos totales: {result.team1Score} - {result.team2Score} (
+              {result.team1SetsWon}-{result.team2SetsWon} tiebreaks)
+            </>
+          ) : (
+            <>
+              Total: {result.team1Score} - {result.team2Score} ({result.team1SetsWon}-{result.team2SetsWon} sets)
+            </>
+          )}
         </div>
       </div>
     </div>

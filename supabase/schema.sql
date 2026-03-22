@@ -51,13 +51,18 @@ CREATE TABLE IF NOT EXISTS tournaments (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc', NOW()) NOT NULL
 );
 
--- Score table
+-- Score table (points per match won; optional tournament bonus rows use tournament_id only)
 CREATE TABLE IF NOT EXISTS score (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  match_id UUID REFERENCES matches(id) ON DELETE CASCADE,
+  tournament_id UUID REFERENCES tournaments(id) ON DELETE CASCADE,
   player_name TEXT NOT NULL,
   points INTEGER NOT NULL,
-  created_date TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc', NOW()) NOT NULL
+  created_date TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc', NOW()) NOT NULL,
+  CONSTRAINT score_source CHECK (
+    (match_id IS NOT NULL AND tournament_id IS NULL)
+    OR (match_id IS NULL AND tournament_id IS NOT NULL)
+  )
 );
 
 -- Enable Row Level Security (RLS)

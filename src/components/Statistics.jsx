@@ -98,8 +98,6 @@ function Statistics({ players, matches }) {
         winRate: 0,
         totalScoreFor: 0,
         totalScoreAgainst: 0,
-        gamesWon: 0,
-        gamesLost: 0,
         points: 0
       }
     })
@@ -113,26 +111,12 @@ function Statistics({ players, matches }) {
 
     // Calculate stats from filtered matches
     filteredMatches.forEach(match => {
-      const team1GamesWon = match.team1GamesWon || 0
-      const team2GamesWon = match.team2GamesWon || 0
-      const team1GamesLost = team2GamesWon
-      const team2GamesLost = team1GamesWon
-      
       match.winners.forEach(winner => {
         if (playerStats[winner]) {
           playerStats[winner].wins++
           playerStats[winner].matches++
           playerStats[winner].totalScoreFor += Math.max(match.team1SetsWon, match.team2SetsWon)
           playerStats[winner].totalScoreAgainst += Math.min(match.team1SetsWon, match.team2SetsWon)
-          
-          // Add games won/lost based on which team the winner was on
-          if (match.team1.includes(winner)) {
-            playerStats[winner].gamesWon += team1GamesWon
-            playerStats[winner].gamesLost += team1GamesLost
-          } else if (match.team2.includes(winner)) {
-            playerStats[winner].gamesWon += team2GamesWon
-            playerStats[winner].gamesLost += team2GamesLost
-          }
         }
       })
 
@@ -142,26 +126,15 @@ function Statistics({ players, matches }) {
           playerStats[loser].matches++
           playerStats[loser].totalScoreFor += Math.min(match.team1SetsWon, match.team2SetsWon)
           playerStats[loser].totalScoreAgainst += Math.max(match.team1SetsWon, match.team2SetsWon)
-          
-          // Add games won/lost based on which team the loser was on
-          if (match.team1.includes(loser)) {
-            playerStats[loser].gamesWon += team1GamesWon
-            playerStats[loser].gamesLost += team1GamesLost
-          } else if (match.team2.includes(loser)) {
-            playerStats[loser].gamesWon += team2GamesWon
-            playerStats[loser].gamesLost += team2GamesLost
-          }
         }
       })
     })
 
-    // Calculate win rates and game differences
     Object.keys(playerStats).forEach(player => {
       const stats = playerStats[player]
       if (stats.matches > 0) {
         stats.winRate = ((stats.wins / stats.matches) * 100).toFixed(1)
       }
-      stats.gamesDiff = stats.gamesWon - stats.gamesLost
     })
 
     // Sort by points (descending), then wins, then matches
@@ -265,7 +238,7 @@ function Statistics({ players, matches }) {
         
         {stats.playerStats.length > 0 ? (
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '0 -1rem', padding: '0 1rem' }}>
-            <table className="table" style={{ minWidth: '900px' }}>
+            <table className="table" style={{ minWidth: '800px' }}>
               <thead>
                 <tr>
                   <th>Posición</th>
@@ -275,7 +248,6 @@ function Statistics({ players, matches }) {
                   <th>Derrotas</th>
                   <th>Partidos</th>
                   <th>% Victorias</th>
-                  <th>Diferencia Games</th>
                 </tr>
               </thead>
               <tbody>
@@ -309,12 +281,6 @@ function Statistics({ players, matches }) {
                       ) : (
                         <span style={{ color: 'var(--text-light)' }}>N/A</span>
                       )}
-                    </td>
-                    <td style={{ 
-                      fontWeight: '600',
-                      color: player.gamesDiff > 0 ? 'var(--success)' : player.gamesDiff < 0 ? 'var(--danger)' : 'var(--text)'
-                    }}>
-                      {player.gamesDiff > 0 ? '+' : ''}{player.gamesDiff}
                     </td>
                   </tr>
                 ))}
