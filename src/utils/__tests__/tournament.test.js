@@ -7,10 +7,9 @@ import {
   generateKnockoutBracket,
   createTournament,
   computeRoundRobinStandings,
-  getRoundRobinWinnerPair,
   splitPairsIntoZones,
   maxRoundRobinZones,
-  getRoundRobinZoneWinners,
+  getRoundRobinChampionsByZone,
   buildScheduledRoundRobinMatches
 } from '../tournament'
 
@@ -366,7 +365,7 @@ describe('Tournament Utilities', () => {
     })
   })
 
-  describe('getRoundRobinZoneWinners', () => {
+  describe('getRoundRobinChampionsByZone', () => {
     it('should return one winner per zone', () => {
       const p0 = ['A', 'B']
       const p1 = ['C', 'D']
@@ -401,10 +400,10 @@ describe('Tournament Utilities', () => {
           team2SetsWon: 0
         }
       }
-      const winners = getRoundRobinZoneWinners(groupPhase, matchResults)
+      const winners = getRoundRobinChampionsByZone(groupPhase, matchResults)
       expect(winners).toHaveLength(2)
-      expect(winners[0]).toEqual(['C', 'D'].sort())
-      expect(winners[1]).toEqual(['E', 'F'].sort())
+      expect(winners[0]).toEqual([['C', 'D']])
+      expect(winners[1]).toEqual([['E', 'F']])
     })
   })
 
@@ -449,7 +448,7 @@ describe('Tournament Utilities', () => {
 
       const standings = computeRoundRobinStandings(pairs, groupPhase, matchResults)
       expect(standings[0].pair).toEqual(['A', 'B'].sort())
-      expect(getRoundRobinWinnerPair(pairs, groupPhase, matchResults)).toEqual(['A', 'B'].sort())
+      expect(getRoundRobinChampionsByZone(groupPhase, matchResults)[0][0]).toEqual(['A', 'B'].sort())
     })
   })
 })
