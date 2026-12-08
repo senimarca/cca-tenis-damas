@@ -312,8 +312,9 @@ export const getTournaments = async () => {
   }));
 };
 
+// Returns the tournament with the id and date assigned by the database; later updates need that id.
 export const saveTournament = async (tournament) => {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('tournaments')
     .insert({
       config: tournament.config,
@@ -325,9 +326,13 @@ export const saveTournament = async (tournament) => {
       status: tournament.status,
       results: tournament.results || null,
       winner: tournament.winner || null
-    });
+    })
+    .select('id, created_at')
+    .single();
   
   if (error) throw error;
+
+  return { ...tournament, id: data.id, date: data.created_at };
 };
 
 export const updateTournament = async (tournament) => {
