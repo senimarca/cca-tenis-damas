@@ -259,8 +259,8 @@ function Tournament({
         ...(pairsOverride ? { pairsOverride } : {})
       })
 
-      setTournament(newTournament)
-      await saveTournament(newTournament)
+      const savedTournament = await saveTournament(newTournament)
+      setTournament(savedTournament)
       if (onTournamentUpdate) {
         await onTournamentUpdate()
       }
