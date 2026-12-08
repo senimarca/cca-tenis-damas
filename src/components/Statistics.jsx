@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect } from 'react'
 import { getScores } from '../utils/storage'
+import { isDrawResult } from '../utils/scoreCalculation'
 
 function Statistics({ players, matches }) {
   const [scores, setScores] = useState([])
@@ -93,6 +94,7 @@ function Statistics({ players, matches }) {
     players.forEach(player => {
       playerStats[player] = {
         wins: 0,
+        draws: 0,
         losses: 0,
         matches: 0,
         winRate: 0,
@@ -111,6 +113,19 @@ function Statistics({ players, matches }) {
 
     // Calculate stats from filtered matches
     filteredMatches.forEach(match => {
+      if (isDrawResult(match)) {
+        const drawnPlayers = [...match.team1, ...match.team2]
+        drawnPlayers.forEach(player => {
+          if (playerStats[player]) {
+            playerStats[player].draws++
+            playerStats[player].matches++
+            playerStats[player].totalScoreFor += match.team1SetsWon
+            playerStats[player].totalScoreAgainst += match.team1SetsWon
+          }
+        })
+        return
+      }
+
       match.winners.forEach(winner => {
         if (playerStats[winner]) {
           playerStats[winner].wins++
@@ -245,6 +260,7 @@ function Statistics({ players, matches }) {
                   <th>Jugador</th>
                   <th>Puntos</th>
                   <th>Victorias</th>
+                  <th>Empates</th>
                   <th>Derrotas</th>
                   <th>Partidos</th>
                   <th>% Victorias</th>
@@ -268,6 +284,7 @@ function Statistics({ players, matches }) {
                       {player.points}
                     </td>
                     <td style={{ color: 'var(--success)', fontWeight: '600' }}>{player.wins}</td>
+                    <td>{player.draws}</td>
                     <td style={{ color: 'var(--danger)' }}>{player.losses}</td>
                     <td>{player.matches}</td>
                     <td>

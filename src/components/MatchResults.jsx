@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isDrawResult } from '../utils/scoreCalculation'
 
 function MatchResults({ players, matches, onAddMatch }) {
   const [team1Player1, setTeam1Player1] = useState('')
@@ -376,7 +377,7 @@ function MatchResults({ players, matches, onAddMatch }) {
                     </td>
                     <td>{match.team2[0] || ''} & {match.team2[1] || ''}</td>
                     <td style={{ color: 'var(--success)', fontWeight: '600' }}>
-                      {match.winners[0] || ''} & {match.winners[1] || ''}
+                      {isDrawResult(match) ? 'Empate' : `${match.winners[0] || ''} & ${match.winners[1] || ''}`}
                     </td>
                   </tr>
                 ))}

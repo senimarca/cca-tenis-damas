@@ -9,6 +9,7 @@ import {
   maxRoundRobinZones,
   groupMatchesByRoundLabel
 } from '../utils/tournament'
+import { buildMatchResult, isDrawResult } from '../utils/scoreCalculation'
 import { saveTournament, updateTournament } from '../utils/storage'
 
 /**
@@ -877,6 +878,7 @@ function Tournament({
                             gamesPerSet={tournament.config.gamesPerSet}
                             setsPerMatch={tournament.config.setsPerMatch}
                             tiebreakOnly={Boolean(tournament.config.tiebreakOnly)}
+                            allowDraw={isRoundRobinTournament(tournament)}
                             onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
                           />
                         )
@@ -896,6 +898,7 @@ function Tournament({
                         gamesPerSet={tournament.config.gamesPerSet}
                         setsPerMatch={tournament.config.setsPerMatch}
                         tiebreakOnly={Boolean(tournament.config.tiebreakOnly)}
+                        allowDraw={isRoundRobinTournament(tournament)}
                         onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
                       />
                     )
@@ -930,8 +933,8 @@ function Tournament({
                       gamesPerSet={tournament.config.gamesPerSet}
                       setsPerMatch={tournament.config.setsPerMatch}
                       tiebreakOnly={Boolean(tournament.config.tiebreakOnly)}
+                      allowDraw={isRoundRobinTournament(tournament)}
                       onResult={(matchId, result) => handleMatchResult(matchId, result, match)}
-                      isKnockout={true}
                     />
                   )
                 })}
@@ -976,7 +979,7 @@ function MatchCard({
   gamesPerSet,
   setsPerMatch,
   onResult,
-  isKnockout = false,
+  allowDraw = false,
   tiebreakOnly = false
 }) {
   const segmentName = (i) => (tiebreakOnly ? `Tiebreak ${i + 1}` : `Set ${i + 1}`)
@@ -1003,7 +1006,7 @@ function MatchCard({
         )
         return
       }
-      if (set.team1Score === set.team2Score) {
+      if (!allowDraw && Number(set.team1Score) === Number(set.team2Score)) {
         alert(
           `${segmentName(i)} no puede ser empate${tiebreakOnly ? ' en puntos' : ''}. Ingresá puntuaciones distintas.`
         )
@@ -1016,32 +1019,11 @@ function MatchCard({
       team2Score: parseInt(set.team2Score)
     }))
 
-    let team1SetsWon = 0
-    let team2SetsWon = 0
-    setsData.forEach(set => {
-      if (set.team1Score > set.team2Score) {
-        team1SetsWon++
-      } else {
-        team2SetsWon++
-      }
-    })
+    const matchResult = buildMatchResult(match, setsData)
 
-    const totalTeam1Score = setsData.reduce((sum, set) => sum + set.team1Score, 0)
-    const totalTeam2Score = setsData.reduce((sum, set) => sum + set.team2Score, 0)
-
-    const winningTeam = team1SetsWon > team2SetsWon ? match.team1 : match.team2
-    const losingTeam = team1SetsWon > team2SetsWon ? match.team2 : match.team1
-
-    const matchResult = {
-      team1: match.team1,
-      team2: match.team2,
-      sets: setsData,
-      team1SetsWon,
-      team2SetsWon,
-      team1Score: totalTeam1Score,
-      team2Score: totalTeam2Score,
-      winners: winningTeam,
-      losers: losingTeam
+    if (!allowDraw && isDrawResult(matchResult)) {
+      alert('El partido no puede terminar en empate.')
+      return
     }
 
     onResult(match.id, matchResult)
@@ -1101,7 +1083,7 @@ function MatchCard({
           textAlign: 'center'
         }}>
           <strong style={{ color: 'var(--success)' }}>
-            Ganadores: {result.winners.join(' & ')}
+            {isDrawResult(result) ? 'Empate' : `Ganadores: ${result.winners.join(' & ')}`}
           </strong>
           <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.25rem' }}>
             {tiebreakOnly ? (

@@ -1,4 +1,5 @@
 // Tournament bracket generation and management utilities
+import { isDrawResult } from './scoreCalculation';
 
 /**
  * Generate pairs from a list of players
@@ -296,17 +297,6 @@ export const generateRoundRobinMultiZonePhase = (pairs, numZones) => {
 };
 
 /**
- * Champion pair for each zone (round-robin standings within that zone only).
- */
-export const getRoundRobinZoneWinners = (groupPhase, matchResults) => {
-  if (!groupPhase?.length) return [];
-  return groupPhase.map((zone) => {
-    const standings = computeRoundRobinStandings(zone.pairs, [zone], matchResults);
-    return standings.length ? standings[0].pair : null;
-  }).filter(Boolean);
-};
-
-/**
  * Generate knockout bracket matches
  */
 export const generateKnockoutBracket = (pairs, structure) => {
@@ -404,19 +394,31 @@ export const isRoundRobinMultiZone = (tournament) => {
   return n > 1;
 };
 
+const LEAGUE_POINTS_WIN = 2;
+const LEAGUE_POINTS_DRAW = 1;
+
+const compareStandings = (a, b) =>
+  b.points - a.points ||
+  (b.setsFor - b.setsAgainst) - (a.setsFor - a.setsAgainst) ||
+  (b.gamesFor - b.gamesAgainst) - (a.gamesFor - a.gamesAgainst);
+
 /**
- * Standings for a round-robin league: wins, losses, set differential (for tiebreak).
+ * Standings for a round-robin league: points (win 2, draw 1), then set differential,
+ * then game differential. Pairs level on all three are listed alphabetically.
  */
 export const computeRoundRobinStandings = (pairs, groupPhase, matchResults) => {
   const byKey = {};
   for (const p of pairs) {
-    const k = pairSortKey(p);
-    byKey[k] = {
+    byKey[pairSortKey(p)] = {
       pair: [...p].sort(),
       wins: 0,
+      draws: 0,
       losses: 0,
+      points: 0,
       setsFor: 0,
-      setsAgainst: 0
+      setsAgainst: 0,
+      gamesFor: 0,
+      gamesAgainst: 0
     };
   }
 
@@ -425,41 +427,52 @@ export const computeRoundRobinStandings = (pairs, groupPhase, matchResults) => {
       const r = matchResults[m.id];
       if (!r?.winners || !r.losers) continue;
 
-      const wk = pairSortKey(r.winners);
-      const lk = pairSortKey(r.losers);
-      const t1k = pairSortKey(m.team1);
-      const winnerIsTeam1 = wk === t1k;
+      const draw = isDrawResult(r);
+      const winnerKey = draw ? null : pairSortKey(r.winners);
+      const games = (field) =>
+        (r.sets || []).reduce((sum, set) => sum + (Number(set[field]) || 0), 0);
+      const sides = [
+        [m.team1, r.team1SetsWon, r.team2SetsWon, games('team1Score'), games('team2Score')],
+        [m.team2, r.team2SetsWon, r.team1SetsWon, games('team2Score'), games('team1Score')]
+      ];
 
-      if (byKey[wk]) {
-        byKey[wk].wins += 1;
-        byKey[wk].setsFor += winnerIsTeam1 ? r.team1SetsWon : r.team2SetsWon;
-        byKey[wk].setsAgainst += winnerIsTeam1 ? r.team2SetsWon : r.team1SetsWon;
-      }
-      if (byKey[lk]) {
-        byKey[lk].losses += 1;
-        byKey[lk].setsFor += winnerIsTeam1 ? r.team2SetsWon : r.team1SetsWon;
-        byKey[lk].setsAgainst += winnerIsTeam1 ? r.team1SetsWon : r.team2SetsWon;
+      for (const [team, setsFor, setsAgainst, gamesFor, gamesAgainst] of sides) {
+        const key = pairSortKey(team);
+        const row = byKey[key];
+        if (!row) continue;
+        if (draw) {
+          row.draws += 1;
+          row.points += LEAGUE_POINTS_DRAW;
+        } else if (key === winnerKey) {
+          row.wins += 1;
+          row.points += LEAGUE_POINTS_WIN;
+        } else {
+          row.losses += 1;
+        }
+        row.setsFor += setsFor;
+        row.setsAgainst += setsAgainst;
+        row.gamesFor += gamesFor;
+        row.gamesAgainst += gamesAgainst;
       }
     }
   }
 
-  return Object.values(byKey).sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    const diffA = a.setsFor - a.setsAgainst;
-    const diffB = b.setsFor - b.setsAgainst;
-    if (diffB !== diffA) return diffB - diffA;
-    return pairSortKey(a.pair).localeCompare(pairSortKey(b.pair));
-  });
+  return Object.values(byKey).sort(
+    (a, b) => compareStandings(a, b) || pairSortKey(a.pair).localeCompare(pairSortKey(b.pair))
+  );
 };
 
 /**
- * Champion pair after round-robin (tiebreak: wins, then set differential, then stable sort).
+ * Champions of each zone. More than one pair means they finished level (joint champions).
+ * @returns {string[][][]} One list of champion pairs per zone
  */
-export const getRoundRobinWinnerPair = (pairs, groupPhase, matchResults) => {
-  const standings = computeRoundRobinStandings(pairs, groupPhase, matchResults);
-  if (standings.length === 0) return null;
-  return standings[0].pair;
-};
+export const getRoundRobinChampionsByZone = (groupPhase, matchResults) =>
+  (groupPhase || []).map((zone) => {
+    const standings = computeRoundRobinStandings(zone.pairs, [zone], matchResults);
+    return standings
+      .filter((row) => compareStandings(row, standings[0]) === 0)
+      .map((row) => row.pair);
+  });
 
 /**
  * Create complete tournament structure

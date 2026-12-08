@@ -116,7 +116,7 @@ export const saveMatch = async (match, isTournament = false, tournamentMetadata 
 
 /**
  * Save score entries for a match
- * Points: winning pair only — POINTS_PER_MATCH_WON per player on the winning team (see scoreCalculation).
+ * Points: winning pair, or both pairs on a draw (see scoreCalculation).
  */
 const saveScores = async (match, matchId, matchDate, isTournament = false, tournamentMetadata = null) => {
   const { team1Points, team2Points } = calculateMatchPoints(match, isTournament, tournamentMetadata);
@@ -124,7 +124,7 @@ const saveScores = async (match, matchId, matchDate, isTournament = false, tourn
   // Prepare score entries
   const scoreEntries = [];
   
-  // Team 1 players get points if team1 won any sets
+  // Team 1 players, if they earned points
   if (team1Points > 0) {
     const team1 = match.team1 || [];
     team1.forEach(playerName => {
@@ -139,7 +139,7 @@ const saveScores = async (match, matchId, matchDate, isTournament = false, tourn
     });
   }
   
-  // Team 2 players get points if team2 won any sets
+  // Team 2 players, if they earned points
   if (team2Points > 0) {
     const team2 = match.team2 || [];
     team2.forEach(playerName => {

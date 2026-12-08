@@ -4,8 +4,18 @@ import {
   isRoundRobinTournament,
   isRoundRobinMultiZone
 } from '../utils/tournament'
+import { isDrawResult } from '../utils/scoreCalculation'
 
 function formatTournamentChampions(tournament) {
+  const joint = tournament.config?.roundRobinChampionsByZone
+  if (Array.isArray(joint) && joint.length > 0) {
+    return joint
+      .map((zone, i) => {
+        const names = zone.map((pair) => pair.join(' & ')).join(' y ')
+        return joint.length > 1 ? `Zona ${i + 1}: ${names}` : names
+      })
+      .join(' · ')
+  }
   const champs = tournament.config?.roundRobinZoneChampions
   if (Array.isArray(champs) && champs.length > 0) {
     return champs.map((pair, i) => `Zona ${i + 1}: ${pair.join(' & ')}`).join(' · ')
@@ -398,7 +408,7 @@ function MatchResultCard({ match, result, tiebreakOnly = false }) {
         textAlign: 'center'
       }}>
         <strong style={{ color: 'var(--success)' }}>
-          Ganadores: {result.winners.join(' & ')}
+          {isDrawResult(result) ? 'Empate' : `Ganadores: ${result.winners.join(' & ')}`}
         </strong>
         <div style={{ fontSize: '0.875rem', color: 'var(--text-light)', marginTop: '0.25rem' }}>
           {tiebreakOnly ? (
