@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isDrawResult } from '../utils/scoreCalculation'
+import { buildMatchResult, isDrawResult } from '../utils/scoreCalculation'
 
 function MatchResults({ players, matches, onAddMatch }) {
   const [team1Player1, setTeam1Player1] = useState('')
@@ -47,47 +47,22 @@ function MatchResults({ players, matches, onAddMatch }) {
         alert(`Por favor ingresa las puntuaciones de todos los sets (Falta la puntuación del Set ${i + 1})`)
         return
       }
-      if (set.team1Score === set.team2Score) {
-        alert(`El Set ${i + 1} no puede ser un empate. Por favor ingresa puntuaciones diferentes.`)
-        return
-      }
     }
 
     const team1 = [team1Player1, team1Player2].sort()
     const team2 = [team2Player1, team2Player2].sort()
+    const setsData = sets.map(set => ({
+      team1Score: parseInt(set.team1Score),
+      team2Score: parseInt(set.team2Score)
+    }))
 
-    // Calculate overall winner based on sets won
-    let team1SetsWon = 0
-    let team2SetsWon = 0
-    let team1GamesWon = 0
-    let team2GamesWon = 0
-    const setsData = sets.map(set => {
-      const team1Score = parseInt(set.team1Score)
-      const team2Score = parseInt(set.team2Score)
-      team1GamesWon += team1Score
-      team2GamesWon += team2Score
-      if (team1Score > team2Score) {
-        team1SetsWon++
-      } else {
-        team2SetsWon++
-      }
-      return { team1Score, team2Score }
-    })
-
-    const overallWinner = team1SetsWon > team2SetsWon ? 'team1' : 'team2'
-    const winningPlayers = overallWinner === 'team1' ? team1 : team2
-    const losingPlayers = overallWinner === 'team1' ? team2 : team1
+    // Tied sets, or equal sets won, are saved as a draw
+    const result = buildMatchResult({ team1, team2 }, setsData)
 
     onAddMatch({
-      team1,
-      team2,
-      sets: setsData,
-      team1SetsWon,
-      team2SetsWon,
-      team1GamesWon,
-      team2GamesWon,
-      winners: winningPlayers,
-      losers: losingPlayers
+      ...result,
+      team1GamesWon: result.team1Score,
+      team2GamesWon: result.team2Score
     })
 
     // Reset form
