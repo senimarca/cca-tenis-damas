@@ -100,6 +100,7 @@ function Statistics({ players, matches }) {
         winRate: 0,
         totalScoreFor: 0,
         totalScoreAgainst: 0,
+        gameDiff: 0,
         points: 0
       }
     })
@@ -113,6 +114,17 @@ function Statistics({ players, matches }) {
 
     // Calculate stats from filtered matches
     filteredMatches.forEach(match => {
+      // Game difference: games won minus games lost by the player's pair
+      const team1Diff = match.sets?.length
+        ? match.sets.reduce((sum, set) => sum + set.team1Score - set.team2Score, 0)
+        : (match.team1GamesWon || 0) - (match.team2GamesWon || 0)
+      match.team1.forEach(player => {
+        if (playerStats[player]) playerStats[player].gameDiff += team1Diff
+      })
+      match.team2.forEach(player => {
+        if (playerStats[player]) playerStats[player].gameDiff -= team1Diff
+      })
+
       if (isDrawResult(match)) {
         const drawnPlayers = [...match.team1, ...match.team2]
         drawnPlayers.forEach(player => {
@@ -264,6 +276,7 @@ function Statistics({ players, matches }) {
                   <th>Derrotas</th>
                   <th>Partidos</th>
                   <th>% Victorias</th>
+                  <th>Dif. de Juegos</th>
                 </tr>
               </thead>
               <tbody>
@@ -299,6 +312,7 @@ function Statistics({ players, matches }) {
                         <span style={{ color: 'var(--text-light)' }}>N/A</span>
                       )}
                     </td>
+                    <td>{player.gameDiff > 0 ? `+${player.gameDiff}` : player.gameDiff}</td>
                   </tr>
                 ))}
               </tbody>
